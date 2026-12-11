@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F2F3F7">
+<meta name="tme-api" content="https://ambbqvyljivcfkprigvw.supabase.co/functions/v1/tme-delivery-api">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: https://tile.openstreetmap.org; connect-src 'self' https://ambbqvyljivcfkprigvw.supabase.co; base-uri 'none'; form-action 'none'">
+<title>TME Delivery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&amp;family=Space+Grotesk:wght@600..700&amp;display=swap">
+<link rel="stylesheet" href="./style.css?v=8">
+<script type="module" src="./app.js?v=10"></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#dispatch" aria-label="The Meat Experts, dispatch"><img src="./tme-logo.png" width="876" height="434" alt="The Meat Experts"></a>
+    <nav id="nav" aria-label="Main navigation"></nav>
+    <div class="top-tools">
+      <time id="today" class="today-date" aria-label="Today's date"></time>
+      <button id="alert-button" class="button icon-button" type="button" aria-label="Alerts">Alerts</button>
+      <button id="sign-out" class="button quiet" type="button" hidden>Sign out</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="content" class="content"><p>Loading delivery records…</p></div>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<input id="proof-camera" type="file" accept="image/*" capture="environment" hidden>
+<div id="toast" role="status" aria-live="polite" popover="manual"></div>
+</body>
+</html>
