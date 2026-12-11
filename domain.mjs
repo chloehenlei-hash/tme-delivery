@@ -143,11 +143,10 @@ export function schedule(order, settings, now = new Date()) {
   else if (!area) order.reason = candidates.length > 1 ? 'This postcode covers several delivery areas. Confirm the delivery area in Edit ship-to.' :
     'This postcode has no matching delivery area.';
   else if (!outstation.length && !area.days.length) order.reason = 'The delivery weekdays for this area are unconfirmed.';
-  else if (!area.cutoff) order.reason = 'The order cut-off time for this area is unconfirmed.';
   else {
     const candidates = outstation.length ? permittedDates :
       Array.from({ length:8 }, (_, offset) => addDays(today, offset)).filter(date => area.days.includes(weekday(date)));
-    const date = candidates.find(candidate => candidate > today || (candidate === today && localTime(now) < area.cutoff));
+    const date = candidates.find(candidate => candidate > today || (candidate === today && area.cutoff && localTime(now) < area.cutoff));
     if (date) {
       order.date = date;
       order.status = 'scheduled';

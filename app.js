@@ -445,10 +445,8 @@ function showOrder(id) {
 function showForm(action) {
   const order = data.orders.find(entry => entry.id === activeOrder);
   const options = {
-    edit: ['Confirm delivery address', '<p class="muted">Check the suggested address against your original document. If the delivery goes somewhere else, enter the actual address before confirming.</p>' +
-      (order?.addressConfirmed === false ? '<div class="address-suggestion"><strong>Suggested area</strong><span>' + esc(order.suggestedArea || 'No confident match') +
-      '</span>' + (order.addressSource ? '<small>Address read from ' + esc(order.addressSource.toLowerCase()) + '</small>' : '') +
-      (order.extractionNote ? '<small>' + esc(order.extractionNote) + '</small>' : '') + '</div>' : '') +
+    edit: ['Confirm delivery address', '<div class="address-suggestion"><strong>Suggested area</strong><span id="suggested-area">' +
+      esc(order?.suggestedArea || order?.area || 'No confident match') + '</span></div>' +
       (order?.documentWarning ? '<p class="notice">' + esc(order.documentWarning) + '</p>' : '') +
       documentReferences(order) + '<div class="form-grid">' +
       field('Document number','number',order?.number,'required') + field('Stop name (optional)','customer',order?.customer) +
@@ -457,8 +455,8 @@ function showForm(action) {
       '<label class="field">Delivery area<select name="confirmedArea"><option value="">Match confirmed postcode</option>' +
       data.settings.areas.map(area => '<option value="' + attr(area.name) + '"' + (area.name === order?.confirmedArea ? ' selected' : '') +
         '>' + esc(area.name) + '</option>').join('') + '</select></label>' +
-      field('Delivery date','manualDate',order?.manualDate >= data.today ? order.manualDate : '', 'type="date" min="' + attr(data.today) + '" aria-describedby="schedule-preview"') +
-      '<p id="schedule-preview" class="field full muted" aria-live="polite"></p>' +
+      field('Next delivery date','manualDate',order?.manualDate >= data.today ? order.manualDate : '', 'type="date" min="' + attr(data.today) + '" aria-describedby="schedule-preview"') +
+      '<p id="schedule-preview" class="field full muted" aria-live="polite" hidden></p>' +
       field('Load (for urgent capacity checks)','load',order?.load,'type="number" min="0.01" step="any"') +
       field('Exact latitude (optional)','lat',order?.pin?.approximate === false ? order.pin.lat : '', 'type="number" step="any" min="-90" max="90"') +
       field('Exact longitude (optional)','lng',order?.pin?.approximate === false ? order.pin.lng : '', 'type="number" step="any" min="-180" max="180"') + '</div>',
@@ -476,24 +474,36 @@ function showForm(action) {
   show(title, '<form class="stack" data-form="' + action + '">' + body +
     '<div class="form-actions"><button class="button ' + (action === 'delete' ? 'danger' : 'primary') + '" type="submit">' + caption + '</button>' +
     '<button class="button" type="button" data-action="back">Cancel</button></div></form>');
-  if (action === 'edit') void updateSchedulePreview(dialog.querySelector('[data-form=edit]'));
+  if (action === 'edit') {
+    const form = dialog.querySelector('[data-form=edit]');
+    if (form.elements.manualDate.value) form.dataset.dateOverride = 'true';
+    void updateSchedulePreview(form);
+  }
 }
 async function updateSchedulePreview(form) {
   const date = form.elements.manualDate;
   const preview = form.querySelector('#schedule-preview');
   try {
-    const { schedule } = await import('./domain.mjs');
+    const { schedule, suggestArea } = await import('./domain.mjs');
     if (!form.isConnected) return;
     const candidate = Object.fromEntries(new FormData(form));
     const canPreview = candidate.number.trim() && candidate.address.trim() && /^\d{5}$/.test(candidate.postcode.trim());
     candidate.postcode = candidate.postcode.trim();
     candidate.addressConfirmed = true;
+    const manual = form.dataset.dateOverride === 'true';
+    if (!manual) candidate.manualDate = '';
+    form.querySelector('#suggested-area').textContent = suggestArea(data.settings.areas, candidate.address, candidate.postcode) || 'No confident match';
     if (canPreview) schedule(candidate, data.settings);
+    if (!manual) {
+      date.value = candidate.date || '';
+      form.dataset.autoDate = date.value;
+    }
     date.required = Boolean(canPreview && !candidate.date);
-    preview.textContent = !canPreview ? 'Confirm the address and postcode to check the delivery date.' : candidate.date ?
-      'Will be scheduled for ' + plain(candidate.date, 'full') + '.' : candidate.reason + ' Choose a delivery date.';
+    preview.textContent = canPreview && !candidate.date ? candidate.reason + ' Choose a delivery date.' : '';
+    preview.hidden = !preview.textContent;
   } catch {
     preview.textContent = 'The delivery date will be checked when you confirm.';
+    preview.hidden = false;
   }
 }
 function showAlerts() {
@@ -649,6 +659,7 @@ document.addEventListener('submit', async event => {
     else {
       const base = '/api/orders/' + activeOrder + '/' + (action === 'edit' ? 'address' : action);
       const payload = Object.fromEntries(new FormData(form));
+      if (action === 'edit' && form.dataset.dateOverride !== 'true') payload.manualDate = '';
       if (action === 'issue') payload.driver = driverId;
       result = await api(base, jsonOptions(payload));
       if ((action === 'edit' || action === 'restore') && result.order.date) {
@@ -768,6 +779,7 @@ dialog.addEventListener('input', event => {
   const field = event.target;
   const form = field.form;
   if (form?.dataset.form !== 'edit') return;
+  if (field.name === 'manualDate') form.dataset.dateOverride = String(!!field.value && field.value !== form.dataset.autoDate);
   if (['address','postcode'].includes(field.name)) {
     for (const name of ['lat','lng']) {
       const coordinate = form.elements[name];

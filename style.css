@@ -305,4 +305,5 @@ details[open] .history { animation: expand .24s cubic-bezier(.2,.8,.2,1); }
 .coverage input[type=checkbox] { width: 17px; min-width: 17px; height: 17px; min-height: 0; margin: 0; padding: 0; accent-color: var(--blue); }
 .address-suggestion { display: grid; gap: 3px; padding: 12px 14px; border-radius: 14px; background: var(--blue-bg); }
 .address-suggestion strong { color: var(--blue-h); font-size: 12.5px; }
+#schedule-preview[hidden] { display: none; }
 @media (max-width: 520px) { .coverage { grid-template-columns: 1fr; } }
