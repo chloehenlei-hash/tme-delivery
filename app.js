@@ -826,7 +826,10 @@ function signIn(message = '') {
   });
 }
 window.addEventListener('hashchange', () => { if (dialog.open) dialog.close(); render(true); });
-if (externalApi && !loginKey) signIn();
+if (externalApi && location.protocol !== 'https:') {
+  $('#alert-button').hidden = true;
+  content.innerHTML = '<p class="notice">Open TME Delivery over HTTPS to sign in.</p>';
+} else if (externalApi && !loginKey) signIn();
 else refresh(true).catch(error => {
   if (externalApi) signIn(error.message);
   else content.innerHTML = '<p class="notice">The pilot server is unavailable. Start the server and reload this page.</p>';
