@@ -46,9 +46,9 @@ function quickActions(order) {
   return '<div class="outcome-actions">' +
     '<button type="button" class="button icon-button outcome deliver" data-capture-stop="' + attr(order.id) + '" title="Take proof photo" aria-label="' +
     attr((busy ? 'Uploading proof photo: ' : 'Take proof photo: ') + label(order)) + '"' +
-    (busy ? ' aria-busy="true" disabled' : '') + '>' + icon('camera') + '</button>' +
+    (busy ? ' aria-busy="true" disabled' : '') + '>' + icon('camera') + '<span class="outcome-caption">Photo</span></button>' +
     '<button type="button" class="button icon-button outcome issue" data-issue-stop="' + attr(order.id) + '" title="Report delivery issue" aria-label="' +
-    attr('Report delivery issue: ' + label(order)) + '"' + (busy ? ' disabled' : '') + '>' + icon('cross') + '</button></div>';
+    attr('Report delivery issue: ' + label(order)) + '"' + (busy ? ' disabled' : '') + '>' + icon('cross') + '<span class="outcome-caption">Issue</span></button></div>';
 }
 const list = (orders, empty) => orders.length ? '<ul class="list">' + orders.map((order, i) => {
   const actions = canConfirm(order);
@@ -114,8 +114,8 @@ function stats(items, clickable = false) {
       '><span>' + icon(symbol) + esc(title) + '</span><strong>' + count + '</strong></' + tag + '>';
   }).join('') + '</div>';
 }
-function panel(title, subtitle, controls, body) {
-  return '<section class="panel"><div class="panel-header"><div><h2>' + title + '</h2><p>' + subtitle +
+function panel(title, subtitle, controls, body, id = '') {
+  return '<section class="panel"' + (id ? ' id="' + id + '"' : '') + '><div class="panel-header"><div><h2>' + title + '</h2><p>' + subtitle +
     '</p></div><div class="tools">' + controls + '</div></div>' + body + '</section>';
 }
 function mapPanel(orders) {
@@ -124,7 +124,7 @@ function mapPanel(orders) {
   return panel('Stop map', points.length + ' pinned ' + (points.length === 1 ? 'stop' : 'stops'), '',
     '<div id="map" class="map" aria-label="Delivery stop map"></div><div class="panel-footer legend">' +
     ['assigned','scheduled','issue','delivered'].map(status => '<label><span class="dot ' + status + '"></span>' + statusLabels[status] + '</label>').join('') +
-    (approximate ? '<small>' + approximate + ' area-level ' + (approximate === 1 ? 'pin' : 'pins') + '</small>' : '') + '</div>');
+    (approximate ? '<small>' + approximate + ' area-level ' + (approximate === 1 ? 'pin' : 'pins') + '</small>' : '') + '</div>', 'stop-map');
 }
 function drawMap(orders) {
   const map = $('#map');
@@ -231,9 +231,9 @@ function uploadZone() {
 }
 function myDeliveries() {
   const orders = data.orders.filter(order => order.date === driverDate && order.driver === driverId).sort((a,b)=>a.position-b.position);
-  const driverSelect = data.access?.role === 'driver' ? '' : '<select id="driver-select" aria-label="Pilot driver">' + data.settings.drivers.map(entry =>
+  const driverSelect = data.access?.role === 'driver' ? '' : '<select id="driver-select" aria-label="Driver">' + data.settings.drivers.map(entry =>
     '<option value="' + attr(entry.id) + '"' + (entry.id === driverId ? ' selected' : '') + '>' + esc(entry.name) + '</option>').join('') + '</select>';
-  content.innerHTML = heading('My Deliveries', '') +
+  content.innerHTML = heading('My Deliveries', '', '<button class="button quiet mobile-only" type="button" data-jump="stop-map">' + icon('map') + ' Map</button>') +
     stats([['Stops',orders.length,'map'],['Pending',orders.filter(o=>o.status==='assigned').length,'driver'],
       ['Delivered',orders.filter(o=>o.status==='delivered').length,'check'],['Delivery issues',orders.filter(o=>o.status==='issue').length,'warning']]) +
     '<div class="workspace">' + panel('Delivery List', esc(driver(driverId).vehicle) + ' · ' + plain(driverDate, 'full'),
@@ -323,18 +323,21 @@ function outstationRow(run, areas, open = false) {
 function settings() {
   const s = data.settings;
   content.innerHTML = heading('Settings', 'Configure delivery areas, drivers and working hours.') +
+    '<div class="settings-jump mobile-only" aria-label="Settings sections">' +
+    [['settings-outstation','Outstation'],['settings-areas','Delivery areas'],['settings-drivers','Drivers'],['settings-hours','Working hours']]
+      .map(([id,label])=>'<button type="button" class="button quiet" data-jump="' + id + '">' + label + '</button>').join('') + '</div>' +
     '<form id="settings-form"><div class="stack">' + panel('Outstation calendar','Each route uses the postcodes and cut-off times of its selected areas.','',
       '<div class="panel-body"><div id="outstation-runs">' + s.outstationRuns.map(run => outstationRow(run, s.areas)).join('') +
-      '</div><div class="form-actions"><button class="button" type="button" data-action="add-run">Add outstation route</button></div></div>') +
+      '</div><div class="form-actions"><button class="button" type="button" data-action="add-run">Add outstation route</button></div></div>', 'settings-outstation') +
     panel('Delivery areas','Set delivery days, cut-off times and postcodes. Shared postcodes use the ship-to locality to match an area.','',
-      '<div class="panel-body">' + deliveryGroups(s.areas) + '</div>') +
+      '<div class="panel-body">' + deliveryGroups(s.areas) + '</div>', 'settings-areas') +
     panel('Drivers & vehicles','Use the same load unit for stops and vehicle capacity.','',
       '<div class="panel-body">' + s.drivers.map(entry => '<div class="settings-row" data-person="' + attr(entry.id) + '">' +
         '<div class="form-grid">' + field('Driver','name',entry.name,'required') + field('Vehicle','vehicle',entry.vehicle,'required') +
         field('Vehicle capacity','capacity',entry.capacity,'type="number" step="any" min="1" required') +
         field('Unavailable dates','unavailableDates',entry.unavailableDates.join(', '),'placeholder="YYYY-MM-DD, …"') +
-        '</div><fieldset><label><input type="checkbox" name="available"' + (entry.available?' checked':'') + '>Driver available</label>' +
-        '<label><input type="checkbox" name="vehicleAvailable"' + (entry.vehicleAvailable?' checked':'') + '>Vehicle available</label></fieldset></div>').join('') + '</div>') +
+        '</div><fieldset><label><input type="checkbox" role="switch" name="available"' + (entry.available?' checked':'') + '>Driver available</label>' +
+        '<label><input type="checkbox" role="switch" name="vehicleAvailable"' + (entry.vehicleAvailable?' checked':'') + '>Vehicle available</label></fieldset></div>').join('') + '</div>', 'settings-drivers') +
     panel('Working hours & route estimates','The urgent check includes unloading, return travel and a warehouse buffer.','',
       '<div class="panel-body form-grid">' + field('Start','start',s.start,'type="time" required') + field('Finish','end',s.end,'type="time" required') +
       field('Warehouse latitude','warehouseLat',s.warehouse.lat,'type="number" step="any" required') +
@@ -342,7 +345,7 @@ function settings() {
       field('Unload minutes per stop','unloadMinutes',s.unloadMinutes,'type="number" step="any" min="0" required') +
       field('Return buffer in minutes','returnBuffer',s.returnBuffer,'type="number" step="any" min="0" required') +
       field('Estimated speed (km/h)','speedKph',s.speedKph,'type="number" step="any" min="1" required') +
-      field('Road distance multiplier','roadFactor',s.roadFactor,'type="number" step="any" min="1" required') + '</div>') +
+      field('Road distance multiplier','roadFactor',s.roadFactor,'type="number" step="any" min="1" required') + '</div>', 'settings-hours') +
     '</div><div class="form-actions settings-actions"><button class="button primary" type="submit">Save settings</button></div></form>';
 }
 function alerts() {
@@ -363,6 +366,7 @@ function render(force = false) {
   const current = visibleNav.find(item => item[0] === location.hash.slice(1)) ?? visibleNav[0];
   const same = current[0] === page;
   page = current[0];
+  content.dataset.screen = page;
   if (!same || !$('#nav').children.length) {
     $('#nav').innerHTML = visibleNav.map(([id, short]) => '<a href="#' + id + '"' + (id === page ? ' aria-current="page"' : '') + '>' + icon(id) + '<span>' + short + '</span></a>').join('');
   }
@@ -473,7 +477,7 @@ function showForm(action) {
   };
   const [title, body, caption] = options[action];
   show(title, '<form class="stack" data-form="' + action + '">' + body +
-    '<div class="form-actions"><button class="button ' + (action === 'delete' ? 'danger' : 'primary') + '" type="submit">' + caption + '</button>' +
+    '<div class="form-actions sheet-actions"><button class="button ' + (action === 'delete' ? 'danger' : 'primary') + '" type="submit">' + caption + '</button>' +
     '<button class="button" type="button" data-action="back">Cancel</button></div></form>');
   if (action === 'edit') {
     const form = dialog.querySelector('[data-form=edit]');
@@ -695,6 +699,15 @@ document.addEventListener('submit', async event => {
 document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target) return;
+  if (target.dataset.jump) {
+    const section = document.getElementById(target.dataset.jump);
+    if (section) {
+      section.tabIndex = -1;
+      section.focus({ preventScroll:true });
+      section.scrollIntoView({ block:'start' });
+    }
+    return;
+  }
   if (target.id === 'sign-out') {
     sessionStorage.removeItem('tme-access');
     location.reload();
@@ -903,7 +916,12 @@ function signIn(message = '') {
     }
   });
 }
-window.addEventListener('hashchange', () => { if (dialog.open) dialog.close(); render(true); });
+window.addEventListener('hashchange', () => {
+  if (dialog.open) dialog.close();
+  const previousPage = page;
+  render(true);
+  if (page !== previousPage) window.scrollTo(0,0);
+});
 if (externalApi && location.protocol !== 'https:') {
   $('#alert-button').hidden = true;
   content.innerHTML = '<p class="notice">Open TME Delivery over HTTPS to sign in.</p>';
