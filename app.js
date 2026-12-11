@@ -2,6 +2,8 @@ const $ = selector => document.querySelector(selector);
 const content = $('#content');
 const dialog = $('#dialog');
 const proofCamera = $('#proof-camera');
+const rulesModule = new URL('./domain.mjs', import.meta.url);
+rulesModule.search = new URL(import.meta.url).search;
 const externalApi = $('meta[name="tme-api"]')?.content;
 let loginKey = externalApi ? sessionStorage.getItem('tme-access') || '' : '';
 const statusLabels = { draft:'To Confirm', review:'Needs Review', scheduled:'Scheduled', assigned:'Assigned', delivered:'Delivered', issue:'Delivery Issue', deleted:'Deleted' };
@@ -455,11 +457,10 @@ function showForm(action) {
       '<label class="field">Delivery area<select name="confirmedArea"><option value="">Match confirmed postcode</option>' +
       data.settings.areas.map(area => '<option value="' + attr(area.name) + '"' + (area.name === order?.confirmedArea ? ' selected' : '') +
         '>' + esc(area.name) + '</option>').join('') + '</select></label>' +
-      field('Next delivery date','manualDate',order?.manualDate >= data.today ? order.manualDate : '', 'type="date" min="' + attr(data.today) + '" aria-describedby="schedule-preview"') +
+      '<label class="field full next-delivery-date">Next delivery date<input name="manualDate" type="date" value="' +
+      attr(order?.manualDate >= data.today ? order.manualDate : '') + '" min="' + attr(data.today) + '" aria-describedby="schedule-preview"></label>' +
       '<p id="schedule-preview" class="field full muted" aria-live="polite" hidden></p>' +
-      field('Load (for urgent capacity checks)','load',order?.load,'type="number" min="0.01" step="any"') +
-      field('Exact latitude (optional)','lat',order?.pin?.approximate === false ? order.pin.lat : '', 'type="number" step="any" min="-90" max="90"') +
-      field('Exact longitude (optional)','lng',order?.pin?.approximate === false ? order.pin.lng : '', 'type="number" step="any" min="-180" max="180"') + '</div>',
+      '</div><details><summary>Load (optional)</summary>' + field('Load','load',order?.load,'type="number" min="0.01" step="any"') + '</details>',
       'Confirm & schedule'],
     delete: ['Delete this order?', '<p>' + esc(label(order)) + '</p><p>You can restore this order from Deleted Orders.</p>', 'Delete order'],
     urgent: ['Assign for Tomorrow', '<p>Check tomorrow’s planned routes for a driver and vehicle that can take this stop and return by 5:00 pm.</p>' +
@@ -484,7 +485,7 @@ async function updateSchedulePreview(form) {
   const date = form.elements.manualDate;
   const preview = form.querySelector('#schedule-preview');
   try {
-    const { schedule, suggestArea } = await import('./domain.mjs');
+    const { schedule, suggestArea } = await import(rulesModule.href);
     if (!form.isConnected) return;
     const candidate = Object.fromEntries(new FormData(form));
     const canPreview = candidate.number.trim() && candidate.address.trim() && /^\d{5}$/.test(candidate.postcode.trim());
@@ -499,7 +500,7 @@ async function updateSchedulePreview(form) {
       form.dataset.autoDate = date.value;
     }
     date.required = Boolean(canPreview && !candidate.date);
-    preview.textContent = canPreview && !candidate.date ? candidate.reason + ' Choose a delivery date.' : '';
+    preview.textContent = canPreview && !candidate.date ? 'Choose a delivery date.' : '';
     preview.hidden = !preview.textContent;
   } catch {
     preview.textContent = 'The delivery date will be checked when you confirm.';
@@ -609,7 +610,7 @@ async function uploadInvoice(files) {
     let body = file;
     if (data.browserInvoices) {
       if (file.size > 16 * 1024 * 1024) throw new Error('File is too large.');
-      const [{ readInvoice }, { extractInvoice }] = await Promise.all([import('./invoice-reader.mjs'), import('./domain.mjs')]);
+      const [{ readInvoice }, { extractInvoice }] = await Promise.all([import('./invoice-reader.mjs'), import(rulesModule.href)]);
       const { hash, lines } = await readInvoice(file);
       body = JSON.stringify({ hash, fields:extractInvoice(lines) });
       headers['Content-Type'] = 'application/json';
@@ -775,20 +776,20 @@ content.addEventListener('invalid', event => {
     details = details.parentElement.closest('details');
   }
 }, true);
-dialog.addEventListener('input', event => {
+function updateDeliveryDateInput(event) {
   const field = event.target;
   const form = field.form;
   if (form?.dataset.form !== 'edit') return;
   if (field.name === 'manualDate') form.dataset.dateOverride = String(!!field.value && field.value !== form.dataset.autoDate);
   if (['address','postcode'].includes(field.name)) {
-    for (const name of ['lat','lng']) {
-      const coordinate = form.elements[name];
-      if (coordinate.value === coordinate.defaultValue) coordinate.value = '';
-    }
     const area = form.elements.confirmedArea;
     if (area.selectedOptions[0]?.defaultSelected) area.value = '';
   }
   if (['number','address','postcode','confirmedArea','manualDate'].includes(field.name)) void updateSchedulePreview(form);
+}
+dialog.addEventListener('input', updateDeliveryDateInput);
+dialog.addEventListener('change', event => {
+  if (event.target.name === 'manualDate') updateDeliveryDateInput(event);
 });
 document.addEventListener('change', event => {
   const target = event.target;

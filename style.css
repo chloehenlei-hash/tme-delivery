@@ -306,4 +306,6 @@ details[open] .history { animation: expand .24s cubic-bezier(.2,.8,.2,1); }
 .address-suggestion { display: grid; gap: 3px; padding: 12px 14px; border-radius: 14px; background: var(--blue-bg); }
 .address-suggestion strong { color: var(--blue-h); font-size: 12.5px; }
 #schedule-preview[hidden] { display: none; }
+.next-delivery-date input { display: block; min-height: 48px; font-size: 16px; text-align: left; }
+.next-delivery-date input::-webkit-date-and-time-value { min-height: 1em; text-align: left; }
 @media (max-width: 520px) { .coverage { grid-template-columns: 1fr; } }
