@@ -4,7 +4,7 @@ const dialog = $('#dialog');
 const proofCamera = $('#proof-camera');
 const externalApi = $('meta[name="tme-api"]')?.content;
 let loginKey = externalApi ? sessionStorage.getItem('tme-access') || '' : '';
-const statusLabels = { review:'Needs Review', scheduled:'Scheduled', assigned:'Assigned', delivered:'Delivered', issue:'Delivery Issue' };
+const statusLabels = { draft:'To Confirm', review:'Needs Review', scheduled:'Scheduled', assigned:'Assigned', delivered:'Delivered', issue:'Delivery Issue', deleted:'Deleted' };
 const nav = [
   ['dispatch', 'Dispatch'],
   ['driver', 'My Deliveries'],
@@ -36,7 +36,8 @@ let seen = new Set(JSON.parse(localStorage.getItem('tme-seen') ?? '[]'));
 const driver = id => data.settings.drivers.find(person => person.id === id);
 const driverName = id => driver(id)?.name ?? 'Unassigned';
 const label = order => order.customer || order.number || 'Invoice awaiting review';
-const badge = order => '<span class="badge ' + order.status + '">' + statusLabels[order.status] + '</span>';
+const orderStatus = order => order.addressConfirmed === false ? 'draft' : order.status;
+const badge = order => '<span class="badge ' + orderStatus(order) + '">' + statusLabels[orderStatus(order)] + '</span>';
 const canConfirm = order => page === 'driver' && order.driver === driverId && order.date === data.today && ['assigned','issue'].includes(order.status);
 function quickActions(order) {
   const busy = photoUploads.has(order.id);
@@ -197,11 +198,13 @@ function dispatch() {
   const scopes = [
     ['all','All orders',dayOrders], ['received','Received invoices',received],
     ['active','Assigned',dayOrders.filter(order => order.status === 'assigned')], ['delivered','Delivered',delivered],
-    ['review','Needs Review',matching.filter(order => order.status === 'review' || order.documentWarning)],
+    ['draft','To Confirm',matching.filter(order => orderStatus(order) === 'draft')],
+    ['review','Needs Review',matching.filter(order => orderStatus(order) === 'review' || order.documentWarning)],
     ['urgent','Urgent review',matching.filter(order => order.urgentReview)],
+    ['deleted','Deleted Orders',data.deletedOrders ?? []],
   ];
   const [ , scopeName, orders ] = scopes.find(([key]) => key === filter);
-  const dateIndependent = filter === 'review' || filter === 'urgent';
+  const dateIndependent = ['draft','review','urgent','deleted'].includes(filter);
   const queueScope = '<label class="field">View<select id="queue-scope">' + scopes.map(([key, title]) =>
     '<option value="' + key + '"' + (key === filter ? ' selected' : '') + '>' + title + '</option>').join('') + '</select></label>';
   const driverScope = '<label class="field">Driver<select id="dispatch-driver">' +
@@ -213,7 +216,7 @@ function dispatch() {
     stats([['Orders received',received.length,'dispatch','received'],['Delivered',delivered.length,'check','delivered']], true) +
     '<div class="workspace">' + panel(filter === 'all' ? 'Dispatch queue' : scopeName,
       dateIndependent ? 'Across delivery dates' : plain(dispatchDate, 'full'),
-      queueScope + dateScope + driverScope, list(orders,'No orders in this view.')) + mapPanel(orders) + '</div>';
+      queueScope + dateScope + (filter === 'deleted' ? '' : driverScope), list(orders,'No orders in this view.')) + mapPanel(orders) + '</div>';
   drawMap(orders);
 }
 function uploadZone() {
@@ -372,9 +375,14 @@ function documentReferences(order) {
   return numbers.length > 1 ? '<small>Document references · ' + esc(numbers.join(' · ')) + '</small>' : '';
 }
 function showOrder(id) {
-  const order = data.orders.find(entry => entry.id === id);
+  const order = data.orders.find(entry => entry.id === id) ?? data.deletedOrders?.find(entry => entry.id === id);
   if (!order) return;
   activeOrder = id;
+  if (order.status === 'deleted') {
+    show(label(order), '<p>' + esc(order.number || order.address) + '</p>' +
+      '<form data-form="restore"><button class="button primary" type="submit">Restore order</button></form>');
+    return;
+  }
   const files = '/api/orders/' + id;
   const actions = [];
   if (order.pin && !order.pin.approximate) {
@@ -382,13 +390,14 @@ function showOrder(id) {
       '#map=17/' + order.pin.lat + '/' + order.pin.lng,'Open map location'));
   }
   if (page === 'dispatch') {
-    if (['review','scheduled'].includes(order.status)) actions.push('<button class="button quiet" data-action="edit">' +
+    if (['draft','review','scheduled'].includes(order.status)) actions.push('<button class="button quiet" data-action="edit">' +
       (order.addressConfirmed === false ? 'Confirm address' : 'Edit ship-to') + '</button>');
     if (order.date > data.today && ['scheduled','assigned'].includes(order.status)) {
       const next = new Date(data.today + 'T12:00:00Z');
       next.setUTCDate(next.getUTCDate() + 1);
       if (next.toISOString().slice(0,10) !== order.date) actions.push('<button class="button quiet" data-action="urgent">Assign for Tomorrow</button>');
     }
+    if (!order.sample) actions.push('<button class="button danger" type="button" data-action="delete">Delete order</button>');
   }
   if (canConfirm(order)) {
     actions.push('<button class="button primary" data-capture-stop="' + attr(order.id) + '">' +
@@ -437,11 +446,13 @@ function showForm(action) {
       '<label class="field">Delivery area<select name="confirmedArea"><option value="">Match confirmed postcode</option>' +
       data.settings.areas.map(area => '<option value="' + attr(area.name) + '"' + (area.name === order?.confirmedArea ? ' selected' : '') +
         '>' + esc(area.name) + '</option>').join('') + '</select></label>' +
-      field('Manual delivery date (optional)','manualDate',order?.manualDate >= data.today ? order.manualDate : '', 'type="date" min="' + attr(data.today) + '"') +
+      field('Delivery date','manualDate',order?.manualDate >= data.today ? order.manualDate : '', 'type="date" min="' + attr(data.today) + '" aria-describedby="schedule-preview"') +
+      '<p id="schedule-preview" class="field full muted" aria-live="polite"></p>' +
       field('Load (for urgent capacity checks)','load',order?.load,'type="number" min="0.01" step="any"') +
       field('Exact latitude (optional)','lat',order?.pin?.approximate === false ? order.pin.lat : '', 'type="number" step="any" min="-90" max="90"') +
       field('Exact longitude (optional)','lng',order?.pin?.approximate === false ? order.pin.lng : '', 'type="number" step="any" min="-180" max="180"') + '</div>',
       'Confirm & schedule'],
+    delete: ['Delete this order?', '<p>' + esc(label(order)) + '</p><p>You can restore this order from Deleted Orders.</p>', 'Delete order'],
     urgent: ['Assign for Tomorrow', '<p>Check tomorrow’s planned routes for a driver and vehicle that can take this stop and return by 5:00 pm.</p>' +
       '<p class="muted">The scheduled date stays in place if no route fits.</p>', 'Check routes'],
     issue: ['Report delivery issue', '<label class="field">Reason<select name="reason" required><option value="">Choose a reason</option>' +
@@ -452,8 +463,27 @@ function showForm(action) {
   };
   const [title, body, caption] = options[action];
   show(title, '<form class="stack" data-form="' + action + '">' + body +
-    '<div class="form-actions"><button class="button primary" type="submit">' + caption + '</button>' +
+    '<div class="form-actions"><button class="button ' + (action === 'delete' ? 'danger' : 'primary') + '" type="submit">' + caption + '</button>' +
     '<button class="button" type="button" data-action="back">Cancel</button></div></form>');
+  if (action === 'edit') void updateSchedulePreview(dialog.querySelector('[data-form=edit]'));
+}
+async function updateSchedulePreview(form) {
+  const date = form.elements.manualDate;
+  const preview = form.querySelector('#schedule-preview');
+  try {
+    const { schedule } = await import('./domain.mjs');
+    if (!form.isConnected) return;
+    const candidate = Object.fromEntries(new FormData(form));
+    const canPreview = candidate.number.trim() && candidate.address.trim() && /^\d{5}$/.test(candidate.postcode.trim());
+    candidate.postcode = candidate.postcode.trim();
+    candidate.addressConfirmed = true;
+    if (canPreview) schedule(candidate, data.settings);
+    date.required = Boolean(canPreview && !candidate.date);
+    preview.textContent = !canPreview ? 'Confirm the address and postcode to check the delivery date.' : candidate.date ?
+      'Will be scheduled for ' + plain(candidate.date, 'full') + '.' : candidate.reason + ' Choose a delivery date.';
+  } catch {
+    preview.textContent = 'The delivery date will be checked when you confirm.';
+  }
 }
 function showAlerts() {
   const items = alerts();
@@ -561,7 +591,7 @@ async function uploadInvoice(files) {
     if (page === 'dispatch') {
       dispatchDriver = '';
       if (result.order.date) { dispatchDate = result.order.date; filter = 'all'; }
-      else filter = 'review';
+      else filter = orderStatus(result.order) === 'draft' ? 'draft' : 'review';
     }
     uploadPending = false;
     if (!result.duplicate) savedOrder = { id:result.order.id, effect:'just-added' };
@@ -604,7 +634,16 @@ document.addEventListener('submit', async event => {
       const payload = Object.fromEntries(new FormData(form));
       if (action === 'issue') payload.driver = driverId;
       result = await api(base, jsonOptions(payload));
-      if (action === 'edit' && result.order.date) { dispatchDate = result.order.date; filter = 'all'; }
+      if ((action === 'edit' || action === 'restore') && result.order.date) {
+        dispatchDate = result.order.date;
+        dispatchDriver = '';
+        filter = 'all';
+      } else if (action === 'restore') {
+        filter = orderStatus(result.order) === 'draft' ? 'draft' : 'review';
+      } else if (action === 'delete') {
+        dialog.close();
+        activeOrder = null;
+      }
     }
     if (result.order && !result.duplicate) {
       savedOrder = { id:result.order.id, effect:'just-saved' };
@@ -708,14 +747,17 @@ content.addEventListener('invalid', event => {
 }, true);
 dialog.addEventListener('input', event => {
   const field = event.target;
-  if (!field.matches('[data-form=edit] [name=address], [data-form=edit] [name=postcode]')) return;
   const form = field.form;
-  for (const name of ['lat','lng']) {
-    const coordinate = form.elements[name];
-    if (coordinate.value === coordinate.defaultValue) coordinate.value = '';
+  if (form?.dataset.form !== 'edit') return;
+  if (['address','postcode'].includes(field.name)) {
+    for (const name of ['lat','lng']) {
+      const coordinate = form.elements[name];
+      if (coordinate.value === coordinate.defaultValue) coordinate.value = '';
+    }
+    const area = form.elements.confirmedArea;
+    if (area.selectedOptions[0]?.defaultSelected) area.value = '';
   }
-  const area = form.elements.confirmedArea;
-  if (area.selectedOptions[0]?.defaultSelected) area.value = '';
+  if (['number','address','postcode','confirmedArea','manualDate'].includes(field.name)) void updateSchedulePreview(form);
 });
 document.addEventListener('change', event => {
   const target = event.target;

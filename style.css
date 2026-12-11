@@ -135,6 +135,8 @@ button.stat.primary-stat[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--
 .badge { display: inline-block; border-radius: 999px; background: var(--done-bg); color: var(--done); font-size: 12px; font-weight: 600; padding: 4px 10px; white-space: nowrap; }
 .badge.assigned, .badge.scheduled { background: var(--blue-bg); color: var(--blue); }
 .badge.review, .badge.issue { background: var(--wait-bg); color: var(--wait); }
+.badge.draft, .badge.deleted { background: var(--line); color: var(--text2); }
+.button.danger { border-color: #d6a6a0; color: #9c2720; }
 .badge.delivered { background: var(--lime); color: var(--lime-strong); }
 .row.delivered .badge { background: var(--card); }
 .empty { text-align: center; padding: 30px 10px; background: var(--soft); border-radius: 14px; color: var(--text2); font-size: 14px; }

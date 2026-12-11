@@ -1,6 +1,6 @@
 export const zone = 'Asia/Kuala_Lumpur';
 export const statuses = {
-  review: 'Needs Review', scheduled: 'Scheduled', assigned: 'Assigned', delivered: 'Delivered', issue: 'Delivery Issue',
+  draft: 'To Confirm', review: 'Needs Review', scheduled: 'Scheduled', assigned: 'Assigned', delivered: 'Delivered', issue: 'Delivery Issue',
 };
 export const deliveryIssueReasons = {
   unreachable: 'Customer unavailable',
@@ -127,6 +127,7 @@ export function schedule(order, settings, now = new Date()) {
   order.pin = order.manualPin ?? (area && area.lat !== null ? { lat: area.lat, lng: area.lng, approximate: true } : null);
   order.status = 'review';
   if (order.addressConfirmed === false) {
+    order.status = 'draft';
     order.suggestedArea = suggestArea(settings.areas, order.address, order.postcode);
     order.pin = null;
     order.reason = order.address ? 'Confirm the suggested delivery address or enter a different address.' : 'Enter and confirm the delivery address.';
