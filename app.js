@@ -295,11 +295,22 @@ function deliveryGroups(areas) {
     '</datalist><div id="areas">' + [...groups].map(([name, entries], index) => deliveryGroup(name, entries, index === 0)).join('') +
     '</div><div class="form-actions"><button class="button" type="button" data-action="add-area">Add area in another zone</button></div>';
 }
+function coverageLabel(areas) {
+  const count = new Set(areas.flatMap(area => area.postcodes)).size;
+  return count ? count + (count === 1 ? ' postcode' : ' postcodes') : areas.length ? 'No postcodes set' : 'No areas selected';
+}
+function coveragePostcodes(areas) {
+  if (!areas.length) return '<p class="muted">Select the delivery areas for this route.</p>';
+  return '<ul class="postcode-lists">' + areas.map(area => '<li><strong>' + esc(area.name) + '</strong><span>' +
+    esc(area.postcodes.join(', ') || 'No postcodes set') + '</span></li>').join('') + '</ul>';
+}
 function outstationRow(run, areas, open = false) {
   const dates = run.dates.map(date => plain(date)).join(' · ');
+  const covered = areas.filter(area => run.areas.includes(area.name));
   return '<details class="delivery-group" data-outstation' + (open ? ' open' : '') + '><summary><span>' + esc(run.route || 'New route') +
     (dates ? '<small class="outstation-dates">' + esc(dates) + '</small>' : '') +
-    '</span><small>' + (run.areas.length ? run.areas.length + ' areas' : 'Coverage to confirm') + '</small></summary><div class="group-body stack">' +
+    '</span><small data-postcode-count>' + coverageLabel(covered) + '</small></summary><div class="group-body stack">' +
+    '<details class="postcode-coverage"><summary>Covered postcodes</summary><div data-postcode-lists>' + coveragePostcodes(covered) + '</div></details>' +
     '<div class="form-grid">' + field('Route name','route',run.route,'required maxlength="60"') +
     field('Run dates (YYYY-MM-DD, separated by commas)','dates',run.dates.join(', ')) + '</div>' +
     '<fieldset class="coverage"><legend class="field">Areas served on these dates</legend>' + areas.map(area =>
@@ -310,7 +321,7 @@ function outstationRow(run, areas, open = false) {
 function settings() {
   const s = data.settings;
   content.innerHTML = heading('Settings', 'Configure delivery areas, drivers and working hours.') +
-    '<form id="settings-form"><div class="stack">' + panel('Outstation calendar','Select the areas each route serves. Those areas use these specific dates and their area cut-off.','',
+    '<form id="settings-form"><div class="stack">' + panel('Outstation calendar','Each route uses the postcodes and cut-off times of its selected areas.','',
       '<div class="panel-body"><div id="outstation-runs">' + s.outstationRuns.map(run => outstationRow(run, s.areas)).join('') +
       '</div><div class="form-actions"><button class="button" type="button" data-action="add-run">Add outstation route</button></div></div>') +
     panel('Delivery areas','Set delivery days, cut-off times and postcodes. Shared postcodes use the ship-to locality to match an area.','',
@@ -499,6 +510,12 @@ function readArea(row) {
   return { name:get('name'), group:get('group'), cutoff:get('cutoff'), postcodes:comma(get('postcodes')),
     days:[...row.querySelectorAll('[name=day]:checked')].map(input => +input.value),
     lat:get('lat') === '' ? null : +get('lat'), lng:get('lng') === '' ? null : +get('lng') };
+}
+function updateOutstationCoverage(run) {
+  const selected = new Set([...run.querySelectorAll('[name=coverage]:checked')].map(input => input.value));
+  const covered = [...content.querySelectorAll('[data-area]')].filter(row => selected.has(row.dataset.area)).map(readArea);
+  run.querySelector('[data-postcode-count]').textContent = coverageLabel(covered);
+  run.querySelector('[data-postcode-lists]').innerHTML = coveragePostcodes(covered);
 }
 function collectSettings(form) {
   const f = Object.fromEntries(new FormData(form));
@@ -722,6 +739,7 @@ document.addEventListener('click', event => {
     const group = target.closest('[data-group]');
     target.closest('[data-area]').remove();
     updateAreaCount(group);
+    content.querySelectorAll('[data-outstation]').forEach(updateOutstationCoverage);
     group.querySelector('[data-action=add-area]').focus();
     return;
   }
@@ -737,6 +755,7 @@ content.addEventListener('input', event => {
   const area = readArea(row);
   row.querySelector('[data-area-name]').textContent = area.name || 'New area';
   row.querySelector('[data-area-schedule]').textContent = areaSchedule(area.days, area.cutoff, area.postcodes);
+  if (['name','postcodes'].includes(event.target.name)) content.querySelectorAll('[data-outstation]').forEach(updateOutstationCoverage);
 });
 content.addEventListener('invalid', event => {
   let details = event.target.closest('details');
@@ -761,6 +780,10 @@ dialog.addEventListener('input', event => {
 });
 document.addEventListener('change', event => {
   const target = event.target;
+  if (target.name === 'coverage') {
+    updateOutstationCoverage(target.closest('[data-outstation]'));
+    return;
+  }
   if (target.id === 'proof-camera') {
     const stop = captureTarget;
     captureTarget = null;

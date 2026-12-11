@@ -294,6 +294,12 @@ details[open] .history { animation: expand .24s cubic-bezier(.2,.8,.2,1); }
 #outstation-runs { display: grid; gap: 8px; }
 [data-outstation] .outstation-dates { white-space: normal; margin-top: 3px; }
 [data-outstation] > summary > small { text-align: right; white-space: normal; }
+.postcode-coverage { border: 1px solid var(--line); border-radius: 12px; }
+.postcode-coverage > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; }
+.postcode-coverage > div { padding: 0 12px 12px; }
+.postcode-lists { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.postcode-lists li { display: grid; gap: 3px; font-size: 13px; }
+.postcode-lists span { color: var(--text2); overflow-wrap: anywhere; }
 .coverage { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px 16px; border: 0; margin: 0; padding: 0; }
 .coverage label { display: flex; align-items: center; gap: 7px; min-height: 34px; color: var(--text3); font-size: 13px; }
 .coverage input[type=checkbox] { width: 17px; min-width: 17px; height: 17px; min-height: 0; margin: 0; padding: 0; accent-color: var(--blue); }
