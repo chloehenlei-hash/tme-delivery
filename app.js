@@ -310,7 +310,7 @@ function settings() {
     '<form id="settings-form"><div class="stack">' + panel('Outstation calendar','Select the areas each route serves. Those areas use these specific dates and their area cut-off.','',
       '<div class="panel-body"><div id="outstation-runs">' + s.outstationRuns.map(run => outstationRow(run, s.areas)).join('') +
       '</div><div class="form-actions"><button class="button" type="button" data-action="add-run">Add outstation route</button></div></div>') +
-    panel('Delivery areas','Open a zone and set each area’s weekly delivery days, cut-off and postcodes.','',
+    panel('Delivery areas','Set delivery days, cut-off times and postcodes. Shared postcodes use the ship-to locality to match an area.','',
       '<div class="panel-body">' + deliveryGroups(s.areas) + '</div>') +
     panel('Drivers & vehicles','Use the same load unit for stops and vehicle capacity.','',
       '<div class="panel-body">' + s.drivers.map(entry => '<div class="settings-row" data-person="' + attr(entry.id) + '">' +

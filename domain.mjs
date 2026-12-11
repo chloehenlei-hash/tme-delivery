@@ -45,20 +45,43 @@ function printedAddress(lines, header) {
   return { customer:party?.value ?? '', addressLines:addressLines.map(line => line.value) };
 }
 const normalizePlace = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-export function areaForPostcode(areas, postcode) {
-  return postcode ? areas.find(area => area.postcodes.includes(postcode)) : undefined;
+const localityAliases = {
+  'Desa ParkCity / Kepong':['Desa Park City','Bandar Menjalara','Jinjang'],
+  'Mont Kiara / Hartamas':['Sri Hartamas','Solaris Mont Kiara'],
+  'Petaling Jaya / Damansara':['Bandar Sri Damansara','Kota Damansara'],
+  'Jalan Klang Lama':['Old Klang Road','Kuchai Lama','Kuchai Maju'],
+  'Salak South / Seri Kembangan':['Salak Selatan','Serdang'],
+  'KL City Centre / TRX':['KLCC','Kuala Lumpur City Centre','Tun Razak Exchange','Bukit Bintang'],
+  'Johor Bahru / Iskandar':['Iskandar Puteri','Nusajaya'],
+};
+function postcodeAreas(areas, postcode) {
+  return postcode ? areas.filter(area => area.postcodes.includes(postcode)) : [];
+}
+function areasNamedInAddress(areas, address) {
+  const locality = String(address ?? '').split(',').map(part => {
+    if (!/\b(?:jalan|jln|lorong|persiaran|unit|level)\b/i.test(part)) return part;
+    return /(?:jalan|jln)\s+klang\s+lama|old\s+klang\s+road|jalan\s+kuchai\s+lama/i.test(part) ? 'Jalan Klang Lama' : '';
+  }).join(' ');
+  const place = ' ' + normalizePlace(locality) + ' ';
+  return areas.map(area => {
+    const names = [...area.name.split('/').map(part => part.split(',')[0]), ...(localityAliases[area.name] ?? [])]
+      .map(normalizePlace).filter(part => part.length >= 3 && place.includes(' ' + part + ' '));
+    const name = names.sort((a,b) => b.length - a.length)[0];
+    return { area, name };
+  }).filter(match => match.name).sort((a,b) => b.name.length - a.name.length);
+}
+function resolvePostcode(areas, candidates, address) {
+  if (candidates.length === 1) return candidates[0];
+  if (!candidates.length) return undefined;
+  const [match, ...others] = areasNamedInAddress(areas, address);
+  if (match && candidates.includes(match.area) && others.every(other => other.name !== match.name &&
+    (' ' + match.name + ' ').includes(' ' + other.name + ' '))) return match.area;
 }
 export function suggestArea(areas, address, postcode) {
-  const direct = areaForPostcode(areas, postcode);
-  if (direct) return direct.name;
-  const locality = address.split(',').slice(-3).filter(part => !/\b(?:jalan|jln|lorong|persiaran|unit|level)\b/i.test(part)).join(' ');
-  const place = ' ' + normalizePlace(locality) + ' ';
-  const matches = areas.map(area => ({
-    name: area.name,
-    score: Math.max(0, ...area.name.split('/').map(part => normalizePlace(part.split(',')[0]))
-      .filter(part => part.length >= 4 && place.includes(' ' + part + ' ')).map(part => part.length)),
-  })).filter(match => match.score > 0).sort((a,b) => b.score - a.score);
-  return matches.length && matches[0].score !== matches[1]?.score ? matches[0].name : '';
+  const candidates = postcodeAreas(areas, postcode);
+  if (candidates.length) return resolvePostcode(areas, candidates, address)?.name ?? '';
+  const matches = areasNamedInAddress(areas, address);
+  return matches.length && matches[0].name.length !== matches[1]?.name.length ? matches[0].area.name : '';
 }
 export function extractInvoice(lines) {
   const text = lines.map(line => line.value).join(' ');
@@ -92,8 +115,9 @@ export function extractInvoice(lines) {
 }
 
 export function schedule(order, settings, now = new Date()) {
+  const candidates = postcodeAreas(settings.areas, order.postcode);
   const area = order.confirmedArea ? settings.areas.find(entry => entry.name === order.confirmedArea) :
-    areaForPostcode(settings.areas, order.postcode);
+    resolvePostcode(settings.areas, candidates, order.address);
   const outstation = (settings.outstationRuns ?? []).filter(run => run.areas.includes(area?.name));
   const permittedDates = [...new Set(outstation.flatMap(run => run.dates))].sort();
   const today = dayAt(now);
@@ -115,7 +139,8 @@ export function schedule(order, settings, now = new Date()) {
     order.status = 'scheduled';
     order.reason = '';
   }
-  else if (!area) order.reason = 'This postcode has no matching delivery area.';
+  else if (!area) order.reason = candidates.length > 1 ? 'This postcode covers several delivery areas. Confirm the delivery area in Edit ship-to.' :
+    'This postcode has no matching delivery area.';
   else if (!outstation.length && !area.days.length) order.reason = 'The delivery weekdays for this area are unconfirmed.';
   else if (!area.cutoff) order.reason = 'The order cut-off time for this area is unconfirmed.';
   else {
