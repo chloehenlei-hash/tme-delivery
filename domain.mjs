@@ -118,6 +118,7 @@ export function schedule(order, settings, now = new Date()) {
   const candidates = postcodeAreas(settings.areas, order.postcode);
   const area = order.confirmedArea ? settings.areas.find(entry => entry.name === order.confirmedArea) :
     resolvePostcode(settings.areas, candidates, order.address);
+  const plan = booking(order, settings, now);
   const outstation = (settings.outstationRuns ?? []).filter(run => run.areas.includes(area?.name));
   const permittedDates = [...new Set(outstation.flatMap(run => run.dates))].sort();
   const today = dayAt(now);
@@ -135,6 +136,17 @@ export function schedule(order, settings, now = new Date()) {
   else if (!order.address.trim()) order.reason = 'Confirm the ship-to address from the original document.';
   else if (!order.postcode) order.reason = 'Enter the ship-to postcode.';
   else if (!order.number) order.reason = 'Confirm the document number.';
+  else if (plan?.error) order.reason = plan.error;
+  else if (plan) {
+    if (order.manualDate && order.manualDate !== plan.date) order.reason = 'Delivery is restricted to ' + plan.date + '.';
+    else {
+      order.area = plan.name;
+      order.date = plan.date;
+      order.manualDate = '';
+      order.status = 'scheduled';
+      order.reason = '';
+    }
+  }
   else if (order.manualDate && order.manualDate >= today) {
     order.date = order.manualDate;
     order.status = 'scheduled';
@@ -190,4 +202,53 @@ export function urgentFit(order, state, tomorrow) {
   }).filter(Boolean);
   routes.sort((a, b) => a.extra - b.extra || a.finish - b.finish || a.utilization - b.utilization);
   return routes[0] ?? null;
+}
+
+// Rules are frozen at intake, including for drafts confirmed after the deadline.
+export const mondayAreas = ['Puncak Alam','Shah Alam / Klang','Telok Panglima Garang / Eco Sanctuary','Jenjarom'];
+export function proposedRule(name) {
+  const monday = mondayAreas.includes(name);
+  return { active:false, effective:'', frequency:'weekly', first:monday ? 1 : null,
+    second:null, cutoffDay:monday ? 6 : null, time:monday ? '22:00' : '' };
+}
+export function activeRules(areas, instant) {
+  const day = dayAt(instant);
+  return Object.fromEntries(areas.filter(({rule:r}) => r?.active && r.effective && r.effective <= day)
+    .map(area => [area.name, area.rule]));
+}
+export function availability(rule, submitted, now = submitted) {
+  const start = dayAt(submitted);
+  const today = dayAt(now);
+  const days = rule.frequency === 'twice' ? [rule.first, rule.second] : [rule.first];
+  const anchor = addDays(rule.effective,(rule.first - weekday(rule.effective) + 7) % 7);
+  let passed = false;
+  for (let i = 1; i <= 28; i++) {
+    const date = addDays(today,i);
+    const day = weekday(date);
+    if (!days.includes(day)) continue;
+    if (rule.frequency === 'fortnightly' && (Date.parse(date)-Date.parse(anchor)) % (14*86400000)) continue;
+    const deadline = addDays(date,-((day - rule.cutoffDay + 7) % 7 || 7));
+    const cutoff = Date.parse(deadline + 'T' + rule.time + ':00+08:00');
+    if (submitted.getTime() > cutoff || date <= start) {
+      passed = true;
+      continue;
+    }
+    return {date,cutoff,passed};
+  }
+  throw new Error('No eligible delivery day.');
+}
+
+export function booking(order, settings, now = new Date()) {
+  if (!order.rules || !order.createdAt) return null;
+  const matched = suggestArea(settings.areas,order.address,order.postcode);
+  const name = order.confirmedArea || matched;
+  const get = key => Object.hasOwn(order.rules,key) ? order.rules[key] : null;
+  const rule = get(name);
+  if (matched && name !== matched && (get(matched) || rule))
+    return {error:'Check the postcode and delivery area. They do not match.'};
+  const matches = postcodeAreas(settings.areas,order.postcode);
+  if (!matched && matches.some(a => get(a.name)) && !matches.some(a=>a.name===name))
+    return {error:'Confirm the delivery area for this shared postcode.'};
+  if (!rule) return null;
+  return {rule,name,...availability(rule,new Date(order.createdAt),now)};
 }

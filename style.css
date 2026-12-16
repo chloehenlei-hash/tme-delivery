@@ -380,3 +380,21 @@ details[open] .history { animation: expand .24s cubic-bezier(.2,.8,.2,1); }
   .driver-stop .row .end { grid-column: 2 / -1; justify-items: start; }
   #nav a { font-size: 10px; }
 }
+
+#nav[hidden], .field[hidden], #booking-card[hidden] { display:none; }
+#booking-card { grid-column:1/-1; }
+.run-info { display:grid; grid-template-columns: minmax(0,1fr) auto; align-items:center;
+  gap:12px 10px; background:var(--soft); border-radius:18px; padding:16px; font-size:14px; }
+.run-info span, .rule-editor small { color:var(--text2); line-height:1.45; }
+.run-info strong { text-align:right; font-variant-numeric:tabular-nums; max-width:15em; }
+.run-info div { grid-column:1/-1; padding:14px; color:var(--blue-h); background:var(--blue-bg); border-radius:12px; }
+.run-info b { display:block; font-size:19px; margin-top:5px; line-height:1.3; }
+.run-info + .notice { margin-top:12px; }
+.rule-editor { display:grid; gap:12px; }
+.login:has(#lookup) { padding:20px; }
+.login a { color:var(--blue-h); font-size:14px; justify-self:center; }
+@media(max-width:420px) {
+  .run-info { font-size:13px; padding:12px; }
+  .run-info strong { max-width:145px; }
+  .run-info b { font-size:17px; }
+}

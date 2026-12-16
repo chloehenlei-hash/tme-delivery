@@ -4,6 +4,97 @@ const dialog = $('#dialog');
 const proofCamera = $('#proof-camera');
 const rulesModule = new URL('./domain.mjs', import.meta.url);
 rulesModule.search = new URL(import.meta.url).search;
+const { proposedRule, booking, availability, schedule, suggestArea } = await import(rulesModule.href);
+const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+let clockOffset = 0;
+const malaysiaNow = () => new Date(Date.now()+clockOffset);
+function ruleFields(area) {
+  const r = area.rule || proposedRule(area.name);
+  const select = (label,name,values,selected) => '<label class="field">'+label+'<select name="'+name+'">'+
+    values.map(([value,text]) => '<option value="'+value+'"'+(value===selected?' selected':'')+'>'+text+'</option>').join('')+'</select></label>';
+  const days = [['','Choose day'],...dayNames.map((day,i)=>[i,day])];
+  return '<div class="rule-editor"><strong>Delivery schedule · MYT</strong><div class="form-grid">'+
+    select('Status','ruleActive',[['off','Inactive'],['on','Active']],r.active?'on':'off')+
+    field('Effective date','effective',r.effective,'type="date"')+
+    select('Delivery frequency','frequency',[['weekly','Weekly'],['twice','Twice weekly'],['fortnightly','Fortnightly']],r.frequency)+
+    select('Delivery day 1','first',days,r.first)+
+    select('Delivery day 2 (optional)','second',days,r.second)+
+    select('Cut-off day','cutoffDay',days,r.cutoffDay)+
+    field('Cut-off time','ruleTime',r.time,'type="time"')+
+    '</div><small>Applies to new orders from the effective date. Fortnightly runs start with the first delivery day on or after that date.</small></div>';
+}
+function syncRule(row) {
+  const controls = name => row.querySelector('[name="'+name+'"]');
+  const enabled = controls('ruleActive').value==='on';
+  const twice = controls('frequency').value==='twice';
+  controls('second').disabled = !twice;
+  controls('second').closest('label').hidden = !twice;
+  for (const key of ['first','second','cutoffDay','effective','ruleTime'])
+    controls(key).required = enabled && !controls(key).disabled;
+  controls('second').setCustomValidity(enabled && twice && controls('first').value===controls('second').value ? 'Choose two different days.' : '');
+  const a = readArea(row);
+  const r = a.rule;
+  row.querySelector('[data-area-schedule]').textContent = enabled ?
+    [r.first,r.second].filter(d=>d!==null).map(d=>weekdays[d]).join(' / ') + (r.effective?' · '+plain(r.effective):' · Set date') :
+    r.first!==null ? 'Inactive · '+weekdays[r.first] : areaSchedule(a.days,a.cutoff,a.postcodes);
+}
+function scheduleCard(node,plan,now) {
+  const {rule:r,cutoff,date,passed} = plan;
+  const [h,m] = r.time.split(':').map(Number);
+  const pad = n => String(n).padStart(2,'0');
+  const days = (r.frequency==='fortnightly'?'Every other ':'Every ')+dayNames[r.first]+(r.frequency==='twice'?' and '+dayNames[r.second]:'');
+  const time = dayNames[r.cutoffDay]+', '+(h%12||12)+':'+pad(m)+(h>=12?' PM':' AM');
+  const delivery = new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date+'T12:00Z'));
+  const seconds = Math.max(0,Math.ceil((cutoff-now.getTime())/1000));
+  const remaining = now.getTime()>cutoff ? 'Closed · Order received on time' :
+    Math.floor(seconds/86400)+'d '+pad(Math.floor(seconds/3600)%24)+':'+pad(Math.floor(seconds/60)%60)+':'+pad(seconds%60);
+  const html = '<div class="run-info"><span>Delivery day</span><strong>'+days+'</strong><span>Order cut-off · MYT</span><strong>'+time+
+    '</strong><div>Next available delivery date<b>'+delivery+'</b></div><span>Time remaining before cut-off</span><strong data-timer></strong></div>'+
+    (passed?'<p class="notice">Order cut-off has passed. Your next available delivery date is '+delivery+'.</p>':'');
+  if (node.dataset.card !== html) {
+    node.innerHTML = html;
+    node.dataset.card = html;
+  }
+  node.querySelector('[data-timer]').textContent = remaining;
+}
+async function customerSchedule() {
+  $('#nav').hidden = $('#alert-button').hidden = $('#sign-out').hidden = true;
+  content.innerHTML = '<section class="panel login"><h1>Delivery schedule</h1><label class="field">Delivery area<select id="lookup"></select></label><div id="availability"></div><a href="#dispatch">Staff sign in</a></section>';
+  const select = $('#lookup'), box = $('#availability');
+  let rules = {};
+  function draw() {
+    const now = malaysiaNow();
+    const rule = Object.hasOwn(rules,select.value) && rules[select.value];
+    $('#today').textContent = plain(localDay.format(now));
+    if (rule) scheduleCard(box,{rule,...availability(rule,now)},now);
+  }
+  async function load() {
+    try {
+      const response = await fetch((externalApi||'')+'/api/availability',{cache:'no-store',credentials:'omit'});
+      if (!response.ok) throw Error();
+      const result = await response.json();
+      clockOffset = result.serverTime-Date.now();
+      rules = result.rules;
+      const previous = select.value;
+      const names = Object.keys(rules);
+      if (JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(names)) select.innerHTML = names.map(name=>'<option>'+esc(name)+'</option>').join('');
+      if (names.includes(previous)) select.value=previous;
+      select.disabled = !names.length;
+      if (!names.length) { box.textContent='Please contact our team for delivery dates.'; delete box.dataset.card; }
+      draw();
+    } catch {
+      rules={};
+      box.textContent='Unable to check dates. Please try again.';
+      delete box.dataset.card;
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{ if (!document.hidden) void load(); });
+  select.onchange=draw;
+  await load();
+  setInterval(draw,1000);
+  setInterval(()=>{if (!document.hidden) load()},60000);
+}
+
 const externalApi = $('meta[name="tme-api"]')?.content;
 let loginKey = externalApi ? sessionStorage.getItem('tme-access') || '' : '';
 const statusLabels = { draft:'To Confirm', review:'Needs Review', scheduled:'Scheduled', assigned:'Assigned', delivered:'Delivered', issue:'Delivery Issue', deleted:'Deleted' };
@@ -91,6 +182,7 @@ async function api(url, options = {}) {
 }
 async function refresh(force = false) {
   const result = await api('/api/state');
+  if (result.serverTime) { clockOffset=result.serverTime-Date.now(); delete result.serverTime; }
   if (!force && JSON.stringify(data) === JSON.stringify(result)) return;
   data = result;
   dispatchDate ??= data.today;
@@ -269,11 +361,11 @@ function areaFields(area, open = false) {
   return '<details class="delivery-area" data-area="' + attr(area.name) + '"' + (open ? ' open' : '') + '>' +
     '<summary><span data-area-name>' + esc(area.name || 'New area') + '</span><span data-area-schedule class="badge">' +
     esc(areaSchedule(area.days, area.cutoff, area.postcodes)) + '</span></summary><div class="area-controls">' +
-    '<fieldset><legend class="field">Delivery weekdays</legend>' + weekdays.map((day,index) =>
+    ruleFields(area)+'<details><summary>Standard days &amp; cut-off when inactive</summary><fieldset><legend class="field">Delivery weekdays</legend>' + weekdays.map((day,index) =>
       '<label><input type="checkbox" name="day" value="' + index + '"' + (area.days.includes(index) ? ' checked' : '') + '>' + day + '</label>').join('') +
     '</fieldset><div class="form-grid">' +
     field('Order cut-off (Malaysia time)','cutoff',area.cutoff,'type="time"') +
-    field('Postcodes','postcodes',area.postcodes.join(', '),'placeholder="Five-digit codes, separated by commas"') +
+    '</div></details><div class="form-grid">' + field('Postcodes','postcodes',area.postcodes.join(', '),'placeholder="Five-digit codes, separated by commas"') +
     field('Area name','name',area.name,'required maxlength="60"') +
     field('Delivery zone','group',area.group,'required maxlength="60" list="delivery-zones"') +
     field('Area latitude (optional)','lat',area.lat,'type="number" step="any" min="-90" max="90"') +
@@ -378,6 +470,7 @@ function render(force = false) {
   if (!force && same && (dialog.open || page === 'settings')) return;
   resizeObserver?.disconnect();
   ({ dispatch, driver:myDeliveries, dashboard, settings })[page]();
+  if (page==='settings') content.querySelectorAll('[data-area]').forEach(syncRule);
 }
 function show(title, body) {
   dialog.innerHTML = '<div class="dialog-head"><h2 id="dialog-title">' + esc(title) +
@@ -409,7 +502,7 @@ function showOrder(id) {
   if (page === 'dispatch') {
     if (['draft','review','scheduled'].includes(order.status)) actions.push('<button class="button quiet" data-action="edit">' +
       (order.addressConfirmed === false ? 'Confirm address' : 'Edit ship-to') + '</button>');
-    if (order.date > data.today && ['scheduled','assigned'].includes(order.status)) {
+    if (!Object.hasOwn(order.rules ?? {},order.area) && order.date > data.today && ['scheduled','assigned'].includes(order.status)) {
       const next = new Date(data.today + 'T12:00:00Z');
       next.setUTCDate(next.getUTCDate() + 1);
       if (next.toISOString().slice(0,10) !== order.date) actions.push('<button class="button quiet" data-action="urgent">Assign for Tomorrow</button>');
@@ -463,7 +556,7 @@ function showForm(action) {
         '>' + esc(area.name) + '</option>').join('') + '</select></label>' +
       '<label class="field full next-delivery-date">Next delivery date<input name="manualDate" type="date" value="' +
       attr(order?.manualDate >= data.today ? order.manualDate : '') + '" min="' + attr(data.today) + '" aria-describedby="schedule-preview"></label>' +
-      '<p id="schedule-preview" class="field full muted" aria-live="polite" hidden></p>' +
+      '<div class="full" id="booking-card" hidden></div><p id="schedule-preview" class="field full muted" aria-live="polite" hidden></p>' +
       '</div><details><summary>Load (optional)</summary>' + field('Load','load',order?.load,'type="number" min="0.01" step="any"') + '</details>',
       'Confirm & schedule'],
     delete: ['Delete this order?', '<p>' + esc(label(order)) + '</p><p>You can restore this order from Deleted Orders.</p>', 'Delete order'],
@@ -489,22 +582,34 @@ async function updateSchedulePreview(form) {
   const date = form.elements.manualDate;
   const preview = form.querySelector('#schedule-preview');
   try {
-    const { schedule, suggestArea } = await import(rulesModule.href);
+    const order = data.orders.find(o=>o.id===activeOrder);
     if (!form.isConnected) return;
     const candidate = Object.fromEntries(new FormData(form));
     const canPreview = candidate.number.trim() && candidate.address.trim() && /^\d{5}$/.test(candidate.postcode.trim());
     candidate.postcode = candidate.postcode.trim();
     candidate.addressConfirmed = true;
+    const now=malaysiaNow();
+    candidate.rules=order.rules;
+    candidate.createdAt=order.createdAt;
+    const plan=booking(candidate,data.settings,now);
+    const card=form.querySelector('#booking-card');
+    card.hidden=!plan?.rule;
+    date.closest('label').hidden=date.disabled=!!plan;
+    form.querySelector('[type=submit]').disabled=!!plan?.error;
+    if (plan) {
+      form.dataset.dateOverride='false';
+      if (plan.rule) scheduleCard(card,plan,now);
+    }
     const manual = form.dataset.dateOverride === 'true';
     if (!manual) candidate.manualDate = '';
     form.querySelector('#suggested-area').textContent = suggestArea(data.settings.areas, candidate.address, candidate.postcode) || 'No confident match';
-    if (canPreview) schedule(candidate, data.settings);
+    if (canPreview) schedule(candidate, data.settings,now);
     if (!manual) {
       date.value = candidate.date || '';
       form.dataset.autoDate = date.value;
     }
     date.required = Boolean(canPreview && !candidate.date);
-    preview.textContent = canPreview && !candidate.date ? 'Choose a delivery date.' : '';
+    preview.textContent = plan?.error || (!plan && canPreview && !candidate.date ? 'Choose a delivery date.' : '');
     preview.hidden = !preview.textContent;
   } catch {
     preview.textContent = 'The delivery date will be checked when you confirm.';
@@ -522,7 +627,10 @@ function showAlerts() {
 const comma = value => String(value).split(',').map(part => part.trim()).filter(Boolean);
 function readArea(row) {
   const get = name => row.querySelector('[name="' + name + '"]').value.trim();
-  return { name:get('name'), group:get('group'), cutoff:get('cutoff'), postcodes:comma(get('postcodes')),
+  const day = key => get(key)==='' ? null : +get(key);
+  const rule = {active:get('ruleActive')==='on', effective:get('effective'),frequency:get('frequency'),
+    first:day('first'), second:get('frequency')==='twice'?day('second'):null, cutoffDay:day('cutoffDay'), time:get('ruleTime')};
+  return { rule, name:get('name'), group:get('group'), cutoff:get('cutoff'), postcodes:comma(get('postcodes')),
     days:[...row.querySelectorAll('[name=day]:checked')].map(input => +input.value),
     lat:get('lat') === '' ? null : +get('lat'), lng:get('lng') === '' ? null : +get('lng') };
 }
@@ -757,6 +865,7 @@ document.addEventListener('click', event => {
     const rows = group.querySelector('[data-group-areas]');
     rows.insertAdjacentHTML('beforeend',areaFields({group:group.dataset.group,name:'',postcodes:[],days:[],cutoff:'',lat:null,lng:null}, true));
     updateAreaCount(group);
+    syncRule(rows.lastElementChild);
     rows.lastElementChild.querySelector('[name=name]').focus();
     return;
   }
@@ -779,7 +888,7 @@ content.addEventListener('input', event => {
   if (!row) return;
   const area = readArea(row);
   row.querySelector('[data-area-name]').textContent = area.name || 'New area';
-  row.querySelector('[data-area-schedule]').textContent = areaSchedule(area.days, area.cutoff, area.postcodes);
+  syncRule(row);
   if (['name','postcodes'].includes(event.target.name)) content.querySelectorAll('[data-outstation]').forEach(updateOutstationCoverage);
 });
 content.addEventListener('invalid', event => {
@@ -896,7 +1005,7 @@ function signIn(message = '') {
     '<label class="field">Username<input name="username" required autocomplete="username" maxlength="100"></label>' +
     '<label class="field">Access code<input name="code" type="password" required autocomplete="current-password" maxlength="128"></label>' +
     '<p role="alert" class="notice"' + (message ? '' : ' hidden') + '>' + esc(message) + '</p>' +
-    '<button class="button primary" type="submit">Sign in</button></form></section>';
+    '<button class="button primary" type="submit">Sign in</button></form><a href="#schedule">Check delivery dates</a></section>';
   $('#delivery-sign-in').addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -916,13 +1025,20 @@ function signIn(message = '') {
     }
   });
 }
+const lookupMode = location.hash==='#schedule';
+setInterval(()=>{
+  const form=dialog.open && dialog.querySelector('[data-form=edit]');
+  if (form && !form.querySelector('[aria-busy=true]') && form.elements.manualDate.disabled) void updateSchedulePreview(form);
+},1000);
 window.addEventListener('hashchange', () => {
+  if (lookupMode || location.hash==='#schedule') return location.reload();
   if (dialog.open) dialog.close();
   const previousPage = page;
   render(true);
   if (page !== previousPage) window.scrollTo(0,0);
 });
-if (externalApi && location.protocol !== 'https:') {
+if (lookupMode) void customerSchedule();
+else if (externalApi && location.protocol !== 'https:') {
   $('#alert-button').hidden = true;
   content.innerHTML = '<p class="notice">Open TME Delivery over HTTPS to sign in.</p>';
 } else if (externalApi && !loginKey) signIn();
@@ -931,7 +1047,7 @@ else refresh(true).catch(error => {
   else content.innerHTML = '<p class="notice">The pilot server is unavailable. Start the server and reload this page.</p>';
 });
 setInterval(() => {
-  if (!document.hidden && (!externalApi || loginKey && data)) {
+  if (!lookupMode && !document.hidden && (!externalApi || loginKey && data)) {
     refresh().catch(error => { if (externalApi && !loginKey) signIn(error.message); });
   }
 }, externalApi ? 20000 : 5000);
